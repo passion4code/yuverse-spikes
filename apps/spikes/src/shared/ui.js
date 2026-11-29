@@ -12,7 +12,13 @@
 //   stats()                    { draws, tris } for the last frame, shadow pass included
 //   gpu                        GPU name string
 //   canvasSize()               [width, height] in device pixels
-import { STAGES, YUSIAN_COUNTS, QUALITY, VIEWS, MAX_YUSIANS, buildWorld, createYusians, stepYusians } from './world.js';
+//
+// Optional:
+//   loadStage(id)              async; streams the world itself and returns { bounds, stats, label, done }
+//                              (used instead of buildWorld + setWorld)
+//   controls                   extra chip rows: [{ legend, options: [[value, label]], value, onChange }]
+//   reportLines()              extra lines for the copied benchmark text
+import { STAGES, YUSIAN_COUNTS, QUALITY, VIEWS, MAX_YUSIANS, buildWorld, createYusians, stepYusians } from '@yuverse/world';
 
 const el = (id) => document.getElementById(id);
 const fmt = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'k' : n.toLocaleString());
@@ -26,13 +32,31 @@ export function startSpike(adapter) {
 
   el('engine-label').textContent = adapter.label;
 
-  function loadStage(id) {
-    world = buildWorld(id);
-    adapter.setWorld(world);
+  let loadGen = 0;
+  /** Resolves when the stage is fully loaded (immediately for locally built worlds). */
+  async function loadStage(id) {
+    const gen = ++loadGen;
+    let next;
+    let done = Promise.resolve();
+    if (adapter.loadStage) {
+      try {
+        next = await adapter.loadStage(id);
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+        throw err;
+      }
+      if (gen !== loadGen) return;
+      done = next.done;
+    } else {
+      next = buildWorld(id);
+      adapter.setWorld(next);
+    }
+    world = next;
     yusians = createYusians(world.bounds);
     adapter.setYusianColors(yusians);
     if (state.view === 'overview') adapter.frameCamera(world.bounds);
     el('stage-label').textContent = world.label;
+    await done;
   }
 
   // ---------- Controls ----------
@@ -61,12 +85,22 @@ export function startSpike(adapter) {
     state.view = view;
     mark('view-chips', view);
     adapter.setView(view);
-    if (view === 'overview') adapter.frameCamera(world.bounds);
+    if (view === 'overview' && world) adapter.frameCamera(world.bounds);
   };
   chips('stage-chips', STAGES.map((st) => [st.id, st.label]), 'stage', loadStage);
   chips('yusian-chips', YUSIAN_COUNTS.map((n) => [n, n.toLocaleString()]), 'yusians', () => {});
   chips('quality-chips', Object.entries(QUALITY).map(([k, q]) => [k, q.label]), 'quality', (q) => adapter.setQuality(QUALITY[q]));
   chips('view-chips', Object.entries(VIEWS), 'view', setView);
+
+  for (const [i, c] of (adapter.controls ?? []).entries()) {
+    const fs = document.createElement('fieldset');
+    const id = `extra-chips-${i}`;
+    fs.innerHTML = `<legend></legend><div class="chips" id="${id}"></div>`;
+    fs.querySelector('legend').textContent = c.legend;
+    document.querySelector('.bench').before(fs);
+    state[id] = c.value;
+    chips(id, c.options, id, c.onChange);
+  }
 
   el('panel-toggle').addEventListener('click', () => {
     const body = el('panel-body');
@@ -103,13 +137,18 @@ export function startSpike(adapter) {
     el('ms').textContent = avg.toFixed(1) + ' ms';
     el('draws').textContent = s.draws;
     el('tris').textContent = fmt(s.tris);
-    el('objects').textContent = fmt(world.stats.buildings + world.stats.trees + state.yusians);
+    if (world) el('objects').textContent = fmt(world.stats.buildings + world.stats.trees + state.yusians);
     frameTimes = [];
     windowStart = now;
   }
 
   // ---------- Benchmark ----------
-  const bench = { active: false, idx: 0, phaseStart: 0, warm: true, samples: [], results: [] };
+  const bench = { active: false, loading: false, idx: 0, phaseStart: 0, warm: true, samples: [], results: [] };
+  // Benchmark a stage only once it has fully loaded, then warm up for a second.
+  const benchLoad = (id) => {
+    bench.loading = true;
+    loadStage(id).then(() => Object.assign(bench, { loading: false, warm: true, phaseStart: performance.now() }));
+  };
   const controlButtons = () => document.querySelectorAll('.chips button, #bench-btn');
   el('bench-btn').addEventListener('click', () => {
     if (state.benchmarking) return;
@@ -119,13 +158,18 @@ export function startSpike(adapter) {
     Object.assign(bench, { active: true, idx: 0, warm: true, samples: [], results: [], phaseStart: performance.now() });
     state.stage = BENCH_STAGES[0];
     mark('stage-chips', state.stage);
-    loadStage(state.stage);
+    benchLoad(state.stage);
     el('bench-results').hidden = true;
   });
 
   function benchStep(now, dt, s) {
     const elapsed = now - bench.phaseStart;
-    el('bench-status').textContent = `Measuring ${world.label}… (${bench.idx + 1} of ${BENCH_STAGES.length})`;
+    const label = STAGES.find((st) => st.id === BENCH_STAGES[bench.idx]).label;
+    if (bench.loading) {
+      el('bench-status').textContent = `Loading ${label}… (${bench.idx + 1} of ${BENCH_STAGES.length})`;
+      return;
+    }
+    el('bench-status').textContent = `Measuring ${label}… (${bench.idx + 1} of ${BENCH_STAGES.length})`;
     if (bench.warm) {
       if (elapsed > 1000) Object.assign(bench, { warm: false, phaseStart: now, samples: [] });
       return;
@@ -146,8 +190,7 @@ export function startSpike(adapter) {
     if (bench.idx >= BENCH_STAGES.length) return finishBench();
     state.stage = BENCH_STAGES[bench.idx];
     mark('stage-chips', state.stage);
-    loadStage(state.stage);
-    Object.assign(bench, { warm: true, phaseStart: performance.now() });
+    benchLoad(state.stage);
   }
 
   function finishBench() {
@@ -168,6 +211,7 @@ export function startSpike(adapter) {
       `Device: ${device}`,
       `Canvas: ${w}×${h}`,
       `Load: ${(load.firstFrameMs / 1000).toFixed(2)} s to first frame, ${load.kb} KB downloaded`,
+      ...(adapter.reportLines?.() ?? []),
       ...bench.results.map((r) => `${r.stage}: ${r.fps.toFixed(1)} fps avg, ${r.low.toFixed(1)} fps 1% low, ${r.buildings} buildings, ${r.draws} draws, ${fmt(r.tris)} tris`),
     ].join('\n');
     el('bench-results').hidden = false;
@@ -192,9 +236,11 @@ export function startSpike(adapter) {
     const dtMs = now - last;
     const dt = Math.min(0.1, dtMs / 1000);
     last = now;
-    const follow = stepYusians(yusians, state.yusians, dt, now / 1000, world.bounds, ybuf);
-    adapter.setYusians(ybuf, state.yusians);
-    if (state.view === 'street' && follow) adapter.followCamera(follow, dt);
+    if (world) {
+      const follow = stepYusians(yusians, state.yusians, dt, now / 1000, world.bounds, ybuf);
+      adapter.setYusians(ybuf, state.yusians);
+      if (state.view === 'street' && follow) adapter.followCamera(follow, dt);
+    }
     adapter.render();
     const s = adapter.stats();
     if (!load.firstFrameMs) {

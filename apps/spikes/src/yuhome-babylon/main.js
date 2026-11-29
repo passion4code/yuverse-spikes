@@ -22,7 +22,7 @@ import { CreateCapsule } from '@babylonjs/core/Meshes/Builders/capsuleBuilder';
 import { CreateSphere } from '@babylonjs/core/Meshes/Builders/sphereBuilder';
 import { CreateDisc } from '@babylonjs/core/Meshes/Builders/discBuilder';
 import { SceneInstrumentation } from '@babylonjs/core/Instrumentation/sceneInstrumentation';
-import { PARTS, STATIC_PARTS, STRIDE, SKY, GROUND, OUTLINE, hexToRgb } from '../shared/world.js';
+import { PARTS, STATIC_PARTS, STRIDE, SKY, GROUND, OUTLINE, hexToRgb } from '@yuverse/world';
 import { startSpike } from '../shared/ui.js';
 
 const VERSION = '9.36.0'; // keep in step with package.json

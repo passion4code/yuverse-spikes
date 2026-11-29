@@ -2,7 +2,7 @@
 // Every repeated thing is an InstancedMesh, so draw calls stay flat as the Yuhome grows.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { PARTS, STATIC_PARTS, STRIDE, SKY, GROUND, OUTLINE } from '../shared/world.js';
+import { PARTS, STATIC_PARTS, STRIDE, SKY, GROUND, OUTLINE } from '@yuverse/world';
 import { startSpike } from '../shared/ui.js';
 
 const canvas = document.getElementById('scene');

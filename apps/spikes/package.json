@@ -1,0 +1,18 @@
+{
+  "name": "@yuverse/spikes",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "prebuild": "node ../../tools/generate.ts",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@babylonjs/core": "9.36.0",
+    "@yuverse/viewer": "*",
+    "@yuverse/world": "*",
+    "three": "0.187.0"
+  }
+}

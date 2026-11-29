@@ -11,6 +11,7 @@ export default defineConfig({
         home: resolve(import.meta.dirname, 'index.html'),
         yuhome: resolve(import.meta.dirname, 'yuhome/index.html'),
         yuhomeBabylon: resolve(import.meta.dirname, 'yuhome-babylon/index.html'),
+        yuhomeStream: resolve(import.meta.dirname, 'yuhome-stream/index.html'),
       },
     },
   },

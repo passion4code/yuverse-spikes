@@ -3,3 +3,5 @@ dist/
 .netlify/
 *.log
 .DS_Store
+apps/spikes/public/world/
+apps/spikes/public/models/

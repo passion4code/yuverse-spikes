@@ -1,0 +1,10 @@
+{
+  "name": "@yuverse/world",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Engine-agnostic Yuhome layout, Yusian movement and the chunked world snapshot format.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

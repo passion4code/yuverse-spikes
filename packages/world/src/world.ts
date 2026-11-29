@@ -1,7 +1,16 @@
 // Engine-agnostic Yuhome: layout, palettes and Yusian movement.
-// Both engine spikes draw exactly what this file produces, so their benchmarks compare like for like.
+// Every viewer draws exactly what this module produces. In production the layout would come from
+// the simulation server; here it's generated deterministically so any client can reproduce it.
 
-export const STAGES = [
+export type StageId = 'cottage' | 'hamlet' | 'village' | 'town' | 'city' | 'metropolis';
+export type Rgb = readonly [number, number, number];
+
+export interface Stage {
+  id: StageId;
+  label: string;
+  plots: number;
+}
+export const STAGES: readonly Stage[] = [
   { id: 'cottage', label: 'Cottage', plots: 1 },
   { id: 'hamlet', label: 'Hamlet', plots: 40 },
   { id: 'village', label: 'Village', plots: 300 },
@@ -9,13 +18,23 @@ export const STAGES = [
   { id: 'city', label: 'City', plots: 10000 },
   { id: 'metropolis', label: 'Metropolis', plots: 20000 },
 ];
-export const YUSIAN_COUNTS = [10, 50, 200, 500, 1000, 2000];
-export const QUALITY = {
-  low: { label: 'Low', pixelRatio: 1, shadows: false, outlines: false, shadowMap: 0 },
-  medium: { label: 'Medium', pixelRatio: 1.5, shadows: true, outlines: false, shadowMap: 1024 },
-  high: { label: 'High', pixelRatio: 2, shadows: true, outlines: true, shadowMap: 2048 },
+export const YUSIAN_COUNTS = [10, 50, 200, 500, 1000, 2000] as const;
+
+export interface Quality {
+  label: string;
+  pixelRatio: number;
+  shadows: boolean;
+  outlines: boolean;
+  shadowMap: number;
+  /** Distance from the camera, in world units, inside which detailed models replace placeholders. */
+  lodDistance: number;
+}
+export const QUALITY: Record<'low' | 'medium' | 'high', Quality> = {
+  low: { label: 'Low', pixelRatio: 1, shadows: false, outlines: false, shadowMap: 0, lodDistance: 60 },
+  medium: { label: 'Medium', pixelRatio: 1.5, shadows: true, outlines: false, shadowMap: 1024, lodDistance: 110 },
+  high: { label: 'High', pixelRatio: 2, shadows: true, outlines: true, shadowMap: 2048, lodDistance: 160 },
 };
-export const VIEWS = { overview: 'Orbit', street: 'Follow a Yusian' };
+export const VIEWS = { overview: 'Orbit', street: 'Follow a Yusian' } as const;
 
 export const PLOT = 3; // plot width
 export const ROAD = 2; // road width
@@ -25,12 +44,18 @@ const GRID_HALF = 72; // plots from centre to edge, (2*72)^2 = 20,736 plots
 export const MAX_PLOTS = (GRID_HALF * 2) ** 2;
 export const MAX_TREES = 40000;
 export const MAX_YUSIANS = 2000;
-export const STRIDE = 10; // x, y, z, sx, sy, sz, rotY, r, g, b
+/** Floats per instance record: x, y, z, sx, sy, sz, rotY, r, g, b. */
+export const STRIDE = 10;
 
 export const SKY = '#bcdde6';
 export const GROUND = '#93c46f';
 export const OUTLINE = '#2b2440';
 
+export interface PartConfig {
+  cap: number;
+  shadow: boolean;
+  outline: boolean;
+}
 // Every instanced part, its capacity, and whether it casts shadows / gets an outline.
 export const PARTS = {
   cottageBody: { cap: MAX_PLOTS, shadow: true, outline: true },
@@ -45,25 +70,46 @@ export const PARTS = {
   hill: { cap: 400, shadow: false, outline: false },
   yBody: { cap: MAX_YUSIANS, shadow: true, outline: true },
   yHead: { cap: MAX_YUSIANS, shadow: true, outline: true },
-};
-export const STATIC_PARTS = Object.keys(PARTS).filter((p) => p !== 'yBody' && p !== 'yHead');
+} as const satisfies Record<string, PartConfig>;
+export type PartName = keyof typeof PARTS;
+export type StaticPart = Exclude<PartName, 'yBody' | 'yHead'>;
+export const STATIC_PARTS = (Object.keys(PARTS) as PartName[]).filter(
+  (p): p is StaticPart => p !== 'yBody' && p !== 'yHead'
+);
+
+export interface Bounds {
+  lo: number;
+  hi: number;
+  center: number;
+  radius: number;
+}
+export interface PartData {
+  data: Float32Array;
+  count: number;
+}
+export interface World {
+  parts: Record<StaticPart, PartData>;
+  bounds: Bounds;
+  stats: { buildings: number; trees: number };
+  label: string;
+}
 
 // ---------- Helpers ----------
-export const hash = (a, b) => {
+export const hash = (a: number, b: number): number => {
   const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
   return s - Math.floor(s);
 };
-const pick = (arr, t) => arr[Math.floor(t * arr.length) % arr.length];
-const plotCoord = (i) => {
+const pick = <T>(arr: readonly T[], t: number): T => arr[Math.floor(t * arr.length) % arr.length]!;
+const plotCoord = (i: number): number => {
   const b = Math.floor(i / BLOCK);
   const w = i - b * BLOCK;
   return b * SPAN + ROAD / 2 + PLOT / 2 + w * PLOT;
 };
-export const hexToRgb = (hex) => {
+export const hexToRgb = (hex: string): Rgb => {
   const n = parseInt(hex.slice(1), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 };
-const P = (list) => list.map(hexToRgb);
+const P = (list: string[]): Rgb[] => list.map(hexToRgb);
 
 // sRGB colours. Each engine converts as it needs.
 const PAL = {
@@ -82,29 +128,41 @@ const PAL = {
 };
 
 // ---------- Plots, sorted so the Yuhome grows outward from the first cottage ----------
-const plots = [];
-for (let i = -GRID_HALF; i < GRID_HALF; i++) {
-  for (let j = -GRID_HALF; j < GRID_HALF; j++) {
-    const x = plotCoord(i);
-    const z = plotCoord(j);
-    const d = Math.hypot(x, z) * (0.85 + hash(i, j) * 0.3); // a little organic unevenness
-    plots.push({ i, j, x, z, d });
-  }
+interface Plot {
+  i: number;
+  j: number;
+  x: number;
+  z: number;
+  d: number;
 }
-plots.sort((a, b) => a.d - b.d);
+let plotCache: Plot[] | null = null;
+function plots(): Plot[] {
+  if (plotCache) return plotCache;
+  const list: Plot[] = [];
+  for (let i = -GRID_HALF; i < GRID_HALF; i++) {
+    for (let j = -GRID_HALF; j < GRID_HALF; j++) {
+      const x = plotCoord(i);
+      const z = plotCoord(j);
+      const d = Math.hypot(x, z) * (0.85 + hash(i, j) * 0.3); // a little organic unevenness
+      list.push({ i, j, x, z, d });
+    }
+  }
+  list.sort((a, b) => a.d - b.d);
+  plotCache = list;
+  return list;
+}
 
-// Reused buffers: one Float32Array per static part.
-const buffers = Object.fromEntries(STATIC_PARTS.map((p) => [p, new Float32Array(PARTS[p].cap * STRIDE)]));
-
-/**
- * Lay out the Yuhome for a stage.
- * @returns {{parts: Record<string, {data: Float32Array, count: number}>, bounds, stats}}
- */
-export function buildWorld(stageId) {
+/** Lay out the Yuhome for a stage. Buffers are freshly allocated and sized to fit. */
+export function buildWorld(stageId: StageId): World {
   const stage = STAGES.find((st) => st.id === stageId);
+  if (!stage) throw new Error(`Unknown stage ${stageId}`);
   const n = stage.plots;
-  const counts = Object.fromEntries(STATIC_PARTS.map((p) => [p, 0]));
-  const put = (name, x, y, z, sx, sy, sz, rot, c) => {
+  const buffers = Object.fromEntries(STATIC_PARTS.map((p) => [p, new Float32Array(PARTS[p].cap * STRIDE)])) as Record<
+    StaticPart,
+    Float32Array
+  >;
+  const counts = Object.fromEntries(STATIC_PARTS.map((p) => [p, 0])) as Record<StaticPart, number>;
+  const put = (name: StaticPart, x: number, y: number, z: number, sx: number, sy: number, sz: number, rot: number, c: Rgb) => {
     const o = counts[name]++ * STRIDE;
     const b = buffers[name];
     b[o] = x; b[o + 1] = y; b[o + 2] = z;
@@ -112,18 +170,19 @@ export function buildWorld(stageId) {
     b[o + 6] = rot;
     b[o + 7] = c[0]; b[o + 8] = c[1]; b[o + 9] = c[2];
   };
-  const addTree = (x, z, t) => {
+  const addTree = (x: number, z: number, t: number) => {
     const h = 0.9 + t * 0.9;
     const sc = 0.8 + t * 0.7;
     put('trunk', x, 0, z, 1, h, 1, 0, PAL.trunk);
     put('canopy', x, h + 0.5 * sc, z, sc, sc * 1.15, sc, t * 6, pick(PAL.leaf, t));
   };
 
+  const all = plots();
   let buildings = 0;
   let minC = Infinity;
   let maxC = -Infinity;
   for (let k = 0; k < n; k++) {
-    const p = plots[k];
+    const p = all[k]!;
     const h1 = hash(p.i, p.j);
     const h2 = hash(p.j + 7, p.i - 3);
     const h3 = hash(p.i * 3 + 1, p.j * 5 + 2);
@@ -162,7 +221,7 @@ export function buildWorld(stageId) {
     put('road', c, 0, (lo + hi) / 2, ROAD, 0.04, hi - lo + ROAD, 0, PAL.road);
     put('road', (lo + hi) / 2, 0, c, hi - lo + ROAD, 0.04, ROAD, 0, PAL.road);
   }
-  const bounds = { lo, hi, center: (lo + hi) / 2, radius: Math.max(hi - lo, SPAN) * 0.72 };
+  const bounds: Bounds = { lo, hi, center: (lo + hi) / 2, radius: Math.max(hi - lo, SPAN) * 0.72 };
 
   // Forest ring and hills beyond the edge: the world past the Yuhome.
   const cx = bounds.center;
@@ -181,15 +240,35 @@ export function buildWorld(stageId) {
     put('hill', cx + Math.cos(a) * rr, -sz * 0.35, cx + Math.sin(a) * rr, sz * 1.4, sz, sz * 1.2, hash(k, 5) * 6, pick(PAL.hill, hash(k, 6)));
   }
 
-  const parts = Object.fromEntries(STATIC_PARTS.map((p) => [p, { data: buffers[p], count: counts[p] }]));
+  const parts = Object.fromEntries(
+    STATIC_PARTS.map((p) => [p, { data: buffers[p].subarray(0, counts[p] * STRIDE), count: counts[p] }])
+  ) as Record<StaticPart, PartData>;
   return { parts, bounds, stats: { buildings, trees: counts.trunk }, label: stage.label };
 }
 
 // ---------- Yusians: walk the roads, turn at crossings ----------
+export interface Yusian {
+  axis: 0 | 1;
+  line: number;
+  t: number;
+  dir: 1 | -1;
+  speed: number;
+  lane: number;
+  phase: number;
+  body: Rgb;
+  skin: Rgb;
+}
+export interface FollowTarget {
+  x: number;
+  z: number;
+  dx: number;
+  dz: number;
+}
+
 /** Creates every Yusian slot for these bounds, with body and skin colours. */
-export function createYusians(bounds) {
+export function createYusians(bounds: Bounds): Yusian[] {
   const lines = Math.round((bounds.hi - bounds.lo) / SPAN) + 1;
-  const list = [];
+  const list: Yusian[] = [];
   for (let k = 0; k < MAX_YUSIANS; k++) {
     list.push({
       axis: hash(k, 0.5) < 0.5 ? 0 : 1,
@@ -210,30 +289,38 @@ export function createYusians(bounds) {
  * Moves the first n Yusians and writes x, y, z, rotY per Yusian into out (stride 4).
  * Returns where Yusian 0 is and which way it walks, for the follow camera.
  */
-export function stepYusians(list, n, dt, time, bounds, out) {
+export function stepYusians(
+  list: Yusian[],
+  n: number,
+  dt: number,
+  time: number,
+  bounds: Bounds,
+  out: Float32Array,
+  random: () => number = Math.random
+): FollowTarget | null {
   const { lo, hi } = bounds;
-  let follow = null;
+  let follow: FollowTarget | null = null;
   for (let k = 0; k < n; k++) {
-    const y = list[k];
+    const y = list[k]!;
     const before = y.t;
     y.t += y.dir * y.speed * dt;
     if (y.t < lo) { y.t = lo; y.dir = 1; }
     if (y.t > hi) { y.t = hi; y.dir = -1; }
     const cellA = Math.floor((before - lo) / SPAN);
     const cellB = Math.floor((y.t - lo) / SPAN);
-    if (cellA !== cellB && Math.random() < 0.4) {
+    if (cellA !== cellB && random() < 0.4) {
       const cross = lo + Math.max(cellA, cellB) * SPAN;
       const oldLine = y.line;
       y.line = cross;
       y.t = oldLine;
-      y.axis = 1 - y.axis;
-      y.dir = Math.random() < 0.5 ? -1 : 1;
+      y.axis = y.axis === 0 ? 1 : 0;
+      y.dir = random() < 0.5 ? -1 : 1;
     }
     const off = y.line + y.lane;
     const x = y.axis === 0 ? y.t : off;
     const z = y.axis === 0 ? off : y.t;
     const bob = Math.abs(Math.sin(time * 9 * y.speed + y.phase)) * 0.12;
-    const rot = y.axis === 0 ? (y.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (y.dir > 0 ? 0 : Math.PI);
+    const rot = y.axis === 0 ? (y.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : y.dir > 0 ? 0 : Math.PI;
     const o = k * 4;
     out[o] = x; out[o + 1] = bob; out[o + 2] = z; out[o + 3] = rot;
     if (k === 0) follow = { x, z, dx: y.axis === 0 ? y.dir : 0, dz: y.axis === 1 ? y.dir : 0 };
