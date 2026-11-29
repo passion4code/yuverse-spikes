@@ -36,13 +36,13 @@ export const QUALITY: Record<'low' | 'medium' | 'high', Quality> = {
 };
 export const VIEWS = { overview: 'Orbit', street: 'Follow a Yusian' } as const;
 
-export const PLOT = 3; // plot width
-export const ROAD = 2; // road width
-export const BLOCK = 4; // plots per block side
-export const SPAN = BLOCK * PLOT + ROAD; // 14: distance between road centre lines
+const PLOT = 3; // plot width
+const ROAD = 2; // road width
+const BLOCK = 4; // plots per block side
+const SPAN = BLOCK * PLOT + ROAD; // 14: distance between road centre lines
 const GRID_HALF = 72; // plots from centre to edge, (2*72)^2 = 20,736 plots
-export const MAX_PLOTS = (GRID_HALF * 2) ** 2;
-export const MAX_TREES = 40000;
+const MAX_PLOTS = (GRID_HALF * 2) ** 2;
+const MAX_TREES = 40000;
 export const MAX_YUSIANS = 2000;
 /** Floats per instance record: x, y, z, sx, sy, sz, rotY, r, g, b. */
 export const STRIDE = 10;
@@ -95,7 +95,7 @@ export interface World {
 }
 
 // ---------- Helpers ----------
-export const hash = (a: number, b: number): number => {
+const hash = (a: number, b: number): number => {
   const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
   return s - Math.floor(s);
 };

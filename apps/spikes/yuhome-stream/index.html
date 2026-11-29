@@ -82,9 +82,17 @@
           <legend>Camera</legend>
           <div class="chips" id="view-chips"></div>
         </fieldset>
+        <fieldset>
+          <legend>Detailed models</legend>
+          <div class="chips" id="lod-chips"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Network (reloads the page)</legend>
+          <div class="chips" id="net-chips"></div>
+        </fieldset>
         <div class="bench">
           <button id="bench-btn" class="primary">Run benchmark</button>
-          <p class="hint" id="bench-status">Runs every size for 5 seconds at the current quality, about 30 seconds in all.</p>
+          <p class="hint" id="bench-status">Loads each size, then measures it for 5 seconds at the current quality.</p>
           <div id="bench-results" hidden>
             <table>
               <thead><tr><th>Size</th><th>Avg fps</th><th>Slowest 1%</th></tr></thead>
@@ -94,7 +102,6 @@
             <textarea id="copy-text" readonly hidden aria-label="Benchmark results"></textarea>
           </div>
         </div>
-        <p class="hint device" id="load">Measuring load…</p>
         <p class="hint device" id="device"></p>
       </div>
     </aside>

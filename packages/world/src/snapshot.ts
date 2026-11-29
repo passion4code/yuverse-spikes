@@ -4,7 +4,7 @@
 import { STATIC_PARTS, STRIDE, type Bounds, type StaticPart, type World, type StageId } from './world.ts';
 
 /** Chunk edge length in world units: 8 blocks of 14. */
-export const CHUNK_SIZE = 112;
+const CHUNK_SIZE = 112;
 /** Bytes per instance on the wire (vs 40 as raw floats). */
 export const RECORD_BYTES = 16;
 const POS_SCALE = 16; // 1/16 unit precision, ±2047 units of range

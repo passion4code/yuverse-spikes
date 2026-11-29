@@ -10,7 +10,7 @@ the Yuverse looks, loads and runs on real phones, tablets and PCs.
 packages/world/    @yuverse/world   Engine-agnostic: Yuhome layout, Yusian movement, chunked
                                     world snapshot format (TypeScript, unit-tested)
 packages/viewer/   @yuverse/viewer  Babylon.js viewer: streams snapshots, swaps in detailed
-                                    glTF models near the camera, toon + outline materials
+                                    models near the camera, toon + outline materials
 apps/spikes/       @yuverse/spikes  The Vite site with every spike page (deployed to Netlify)
 tools/             Build-time generators: world snapshots and detail models
 ```
@@ -21,12 +21,13 @@ The packages are the parts meant to graduate. The spike pages are throwaway.
 
 | Path | Question | Stack |
 |---|---|---|
-| `/yuhome-stream/` | How fast can a free watcher see a Yuhome, and can detail stream in without a stall? | `@yuverse/viewer` (Babylon.js 9.36): loading shell, engine as its own chunk, world streamed nearest-first, glTF detail models with level of detail |
-| `/yuhome/` | Can a stylized Yuhome scale to ~20,000 buildings and stay smooth on a phone? | Three.js r187, InstancedMesh |
-| `/yuhome-babylon/` | The same scene in Babylon.js, for the engine comparison | Babylon.js 9.36, thin instances |
+| `/yuhome-stream/` | How fast can a free watcher see a Yuhome, and can detail stream in without a stall? | `@yuverse/viewer` (Babylon.js 9.36): loading shell, engine as its own chunk, world streamed nearest-first, GLB detail models with level of detail |
 
-Every spike has a **Run benchmark** button that measures each Yuhome size for 5 seconds and gives a
-text summary to paste back into the project. The streaming spike adds a cold-open timeline
+The Three.js and Babylon.js comparison pages that chose the engine were removed once Babylon.js won.
+Their results are in the shared-context repo, and the code is in git history (PR #1).
+
+The **Run benchmark** button measures each Yuhome size for 5 seconds once it has fully loaded and
+gives a text summary to paste back into the project. The page also shows a cold-open timeline
 (page, engine, world map, nearby streets, detailed models, whole Yuhome) and can simulate a 4G or
 slow 3G connection with `?net=4g` or `?net=slow`.
 
@@ -56,8 +57,14 @@ How these pieces are meant to graduate (a proposal, to be confirmed as an ADR in
    in production the simulation server streams the same manifest + chunk format. Version it
    (`manifest.version`) and keep the codec in `@yuverse/world`, shared by server and client.
 3. **Models come from an art pipeline.** `tools/models.ts` stands in for real art. Production models
-   should be glTF with the same naming (one mesh per part, pivot at the base) and compressed
-   (meshopt or Draco, KTX2 textures) once textures exist.
+   should be glTF with the same naming (one mesh per part, pivot at the base, transforms baked).
+   The viewer reads them with a small GLB reader (`packages/viewer/src/glb.ts`) instead of Babylon's
+   glTF loader, which saves about 450 KB of loader and PBR code. Once models need textures,
+   skinning or compression (meshopt, Draco, KTX2), switch to `@babylonjs/loaders`.
 4. **Before shipping:** publish the packages (private npm or workspace), add visual regression tests
-   with Playwright screenshots, budget the first-view download in CI, and trim the glTF loader
-   (it currently pulls in PBR material code we don't use, about 100 KB compressed, after the first view).
+   with Playwright screenshots, and budget the first-view download in CI.
+
+## Hygiene
+
+Each spike that has answered its question is deleted, with its result recorded in the shared-context
+repo. `npm run check` fails on unused locals and parameters, so dead code doesn't pile up.

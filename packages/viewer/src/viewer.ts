@@ -47,6 +47,7 @@ import {
 } from '@yuverse/world';
 import { toonMaterial, outlineMaterial } from './materials.ts';
 import { Network, NETWORKS, type NetworkId } from './network.ts';
+import { parseGlb } from './glb.ts';
 
 export type Milestone = 'engine' | 'manifest' | 'firstView' | 'details' | 'complete';
 export interface ViewerEvent {
@@ -412,36 +413,33 @@ export class Viewer {
 
   // ---------- Detail models ----------
   private async loadDetails() {
-    // The glTF loader is its own code chunk: it only downloads once the first view is up.
-    const [{ ImportMeshAsync }] = await Promise.all([
-      import('@babylonjs/core/Loading/sceneLoader.js'),
-      import('@babylonjs/loaders/glTF/2.0/glTFLoader.js'),
-    ]);
     for (const model of MODELS) {
       const bytes = await this.network.fetchBytes(`${this.base}models/${model.file}.glb`);
-      const result = await ImportMeshAsync(new Uint8Array(bytes), this.scene, { pluginExtension: '.glb' });
-      for (const mesh of result.meshes) {
-        const part = mesh.name as PartName;
-        if (!(part in PARTS) || !(mesh instanceof Mesh)) continue;
-        mesh.setParent(null);
-        mesh.bakeCurrentTransformIntoVertices();
+      for (const part of parseGlb(bytes)) {
+        const name = part.name as PartName;
+        if (!(name in PARTS)) continue;
+        const mesh = new Mesh(name, this.scene);
+        const data = new VertexData();
+        data.positions = part.positions;
+        data.normals = part.normals;
+        data.colors = part.colors;
+        data.indices = part.indices;
+        data.applyToMesh(mesh);
         mesh.material = this.toon;
-        mesh.useVertexColors = true;
+        mesh.useVertexColors = !!part.colors;
         mesh.hasVertexAlpha = false;
-        const set = new InstanceSet(mesh, part, this.outlineMat);
+        const set = new InstanceSet(mesh, name, this.outlineMat);
         if (set.outline) set.outline.setEnabled(!!this.quality?.outlines);
-        if (this.shadowGen && PARTS[part].shadow) this.shadowGen.addShadowCaster(mesh, false);
-        this.high.get(part)?.dispose();
-        this.high.set(part, set);
+        if (this.shadowGen && PARTS[name].shadow) this.shadowGen.addShadowCaster(mesh, false);
+        this.high.get(name)?.dispose();
+        this.high.set(name, set);
       }
-      for (const m of result.meshes) if (!(m.name in PARTS)) m.dispose();
-      result.transformNodes.forEach((t) => t.dispose());
       this.dirty = true;
     }
     this.emit('details');
   }
 
-  // ---------- Adapter surface used by the spike UI ----------
+  // ---------- Public API ----------
   private applyBounds(b: Bounds) {
     this.bounds = b;
     const cx = b.center;

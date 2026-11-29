@@ -6,7 +6,9 @@ and `docs/open-questions.md` (Q14, Q15, Q18) before changing direction here, and
 there as session notes or ADRs.
 
 - Engine: Babylon.js (chosen 2026-11-28 after the Three.js/Babylon benchmark). New viewer work
-  goes in `packages/viewer`. The Three.js page stays only as a baseline.
+  goes in `packages/viewer`.
+- Delete a spike once it has answered its question, after recording the result in shared-context.
+  Don't keep unused code, exports or dependencies; `npm run check` fails on unused locals.
 - `packages/*` are written as production code: TypeScript strict, tests for logic, no spike hacks.
   `apps/spikes` pages are throwaway: optimise for answering the question fast.
 - TypeScript is run directly by Node (type stripping) and by Vite: use `.ts` import extensions and
