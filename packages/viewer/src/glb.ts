@@ -7,7 +7,7 @@ export interface GlbMesh {
   name: string;
   positions: Float32Array;
   normals: Float32Array | null;
-  /** RGBA, one per vertex. */
+  /** RGBA, one per vertex, in the colour space asked for (linear by default, as glTF stores it). */
   colors: Float32Array | null;
   indices: Uint32Array;
 }
@@ -36,11 +36,22 @@ const UNSIGNED_SHORT = 5123;
 const UNSIGNED_INT = 5125;
 
 export interface ParseOptions {
-  /** Convert from glTF's right-handed space to Babylon's left-handed default (flip Z, reverse winding). */
+  /**
+   * Convert from glTF's right-handed space to Babylon's left-handed default by mirroring Z.
+   * The mirror also turns glTF's counter-clockwise front faces into Babylon's clockwise ones,
+   * so the index order must stay as it is.
+   */
   leftHanded?: boolean;
+  /**
+   * glTF stores vertex colours in linear space. Babylon's StandardMaterial works in gamma space,
+   * so viewers using it should ask for 'gamma', or models render too dark.
+   */
+  colorSpace?: 'linear' | 'gamma';
 }
 
-export function parseGlb(buffer: ArrayBuffer, { leftHanded = true }: ParseOptions = {}): GlbMesh[] {
+const GAMMA = 1 / 2.2; // matches Babylon's Color3.toGammaSpace
+
+export function parseGlb(buffer: ArrayBuffer, { leftHanded = true, colorSpace = 'linear' }: ParseOptions = {}): GlbMesh[] {
   const view = new DataView(buffer);
   if (view.getUint32(0, true) !== GLB_MAGIC) throw new Error('Not a GLB file');
   if (view.getUint32(4, true) !== 2) throw new Error('Only glTF 2.0 is supported');
@@ -107,7 +118,10 @@ export function parseGlb(buffer: ArrayBuffer, { leftHanded = true }: ParseOption
       const raw = read(prim.attributes.COLOR_0) as Float32Array;
       const n = COMPONENTS[gltf.accessors[prim.attributes.COLOR_0]!.type];
       colors = new Float32Array((raw.length / n) * 4).fill(1);
-      for (let i = 0; i < raw.length / n; i++) for (let c = 0; c < n; c++) colors[i * 4 + c] = raw[i * n + c]!;
+      for (let i = 0; i < raw.length / n; i++) for (let c = 0; c < n; c++) {
+          const v = raw[i * n + c]!;
+          colors[i * 4 + c] = colorSpace === 'gamma' && c < 3 ? Math.pow(v, GAMMA) : v;
+        }
     }
     // Non-indexed primitives (allowed by glTF) are plain triangle lists: index them in order.
     const indices =
@@ -116,11 +130,6 @@ export function parseGlb(buffer: ArrayBuffer, { leftHanded = true }: ParseOption
     if (leftHanded) {
       for (let i = 2; i < positions.length; i += 3) positions[i] = -positions[i]!;
       if (normals) for (let i = 2; i < normals.length; i += 3) normals[i] = -normals[i]!;
-      for (let i = 0; i < indices.length; i += 3) {
-        const t = indices[i + 1]!;
-        indices[i + 1] = indices[i + 2]!;
-        indices[i + 2] = t;
-      }
     }
     meshes.push({ name: node.name ?? `mesh${node.mesh}`, positions, normals, colors, indices });
   }

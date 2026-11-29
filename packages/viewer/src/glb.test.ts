@@ -64,11 +64,11 @@ describe('parseGlb', () => {
     expect(Array.from(m!.indices)).toEqual([0, 1, 2]);
   });
 
-  it('converts to left-handed space by flipping Z and the winding', () => {
+  it('converts to left-handed space by mirroring Z and keeping the index order', () => {
     const [m] = parseGlb(triangleGlb());
     expect(m!.positions[8]).toBe(-1);
     expect(m!.normals![2]).toBe(-1);
-    expect(Array.from(m!.indices)).toEqual([0, 2, 1]);
+    expect(Array.from(m!.indices)).toEqual([0, 1, 2]);
   });
 
   it('indexes non-indexed primitives in order', () => {

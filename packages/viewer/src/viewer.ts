@@ -415,7 +415,7 @@ export class Viewer {
   private async loadDetails() {
     for (const model of MODELS) {
       const bytes = await this.network.fetchBytes(`${this.base}models/${model.file}.glb`);
-      for (const part of parseGlb(bytes)) {
+      for (const part of parseGlb(bytes, { colorSpace: 'gamma' })) {
         const name = part.name as PartName;
         if (!(name in PARTS)) continue;
         const mesh = new Mesh(name, this.scene);
