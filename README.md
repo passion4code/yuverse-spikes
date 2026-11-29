@@ -8,10 +8,15 @@ tablets and PCs. They're for learning, not production code.
 
 | Path | Question | Stack |
 |---|---|---|
-| `/yuhome/` | Can a stylized Yuhome scale from one cottage to ~20,000 buildings with walking Yusians and stay smooth on a phone? | Three.js 0.170 (WebGL 2), instancing, toon shading, inverted-hull outlines |
+| `/yuhome/` | Can a stylized Yuhome scale from one cottage to ~20,000 buildings with walking Yusians and stay smooth on a phone? | Three.js r187 (WebGL 2), InstancedMesh, toon shading, inverted-hull outlines |
+| `/yuhome-babylon/` | The same scene in Babylon.js, to compare speed, load time and look with Three.js | Babylon.js 9.36 (WebGL 2), thin instances, toon and outline material plugins |
+
+Both Yuhome pages draw exactly what `src/shared/world.js` lays out, and share the controls,
+HUD and benchmark in `src/shared/ui.js`. Each engine only supplies a small adapter
+(`src/<spike>/main.js`).
 
 Every spike has a **Run benchmark** button. It measures each scene size for 5 seconds and gives
-a text summary (average fps, slowest 1%, device and GPU) to paste back into the project.
+a text summary (average fps, slowest 1%, load time, download size, device and GPU) to paste back into the project.
 
 ## Run locally
 

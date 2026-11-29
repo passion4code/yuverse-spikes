@@ -44,6 +44,7 @@ body {
 }
 .title h1 { margin: 0; font: 600 1.25rem/1 var(--display); color: var(--accent); }
 .title span { color: var(--muted); font-weight: 500; }
+.title .engine { font: 500 0.7rem var(--mono); color: var(--fg); background: rgba(255,255,255,0.1); padding: 2px 7px; border-radius: 6px; }
 
 .hud {
   top: calc(12px + env(safe-area-inset-top, 0px));
@@ -113,7 +114,7 @@ textarea { width: 100%; box-sizing: border-box; min-height: 120px; background: r
 
 @media (max-width: 560px) {
   .hud dl { display: none; }
-  .title span { display: none; }
+  #stage-label { display: none; }
   .panel { left: calc(12px + env(safe-area-inset-left, 0px)); width: auto; max-height: 55%; }
 }
 @media (prefers-reduced-motion: reduce) {
