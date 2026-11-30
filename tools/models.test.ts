@@ -26,6 +26,24 @@ function outwardFacing(m: GlbMesh): number {
   return ok / counted;
 }
 
+/**
+ * Signed volume enclosed by the mesh (divergence theorem), with faces taken as outward when the
+ * winding says so. A closed shape built inside-out has negative volume: from outside you see
+ * through its near side to the inside of its far side.
+ */
+function signedVolume(m: GlbMesh): number {
+  const p = m.positions;
+  let v = 0;
+  for (let t = 0; t < m.indices.length; t += 3) {
+    const [a, b, c] = [m.indices[t]! * 3, m.indices[t + 1]! * 3, m.indices[t + 2]! * 3];
+    // a · (b × c); negated because Babylon's clockwise front faces make b × c point inwards.
+    v -= p[a]! * (p[b + 1]! * p[c + 2]! - p[b + 2]! * p[c + 1]!) +
+      p[a + 1]! * (p[b + 2]! * p[c]! - p[b]! * p[c + 2]!) +
+      p[a + 2]! * (p[b]! * p[c + 1]! - p[b + 1]! * p[c]!);
+  }
+  return v / 6;
+}
+
 type V = [number, number, number];
 const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -75,6 +93,7 @@ describe('detail models', () => {
         expect(Math.max(...m.indices)).toBeLessThan(m.positions.length / 3);
         expect(outwardFacing(m), `${file}: ${m.name} faces outward`).toBeGreaterThan(0.99);
         expect(flushFaces(m), `${file}: faces that would z-fight`).toEqual([]);
+        expect(signedVolume(m), `${file}: ${m.name} is inside-out`).toBeGreaterThan(0);
         seen.add(m.name);
       }
     }
