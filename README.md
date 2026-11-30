@@ -9,7 +9,7 @@ the Yuverse looks, loads and runs on real phones, tablets and PCs.
 ```
 packages/world/    @yuverse/world   Engine-agnostic: Yuhome layout, Yusian movement, chunked
                                     world snapshot format (TypeScript, unit-tested)
-packages/viewer/   @yuverse/viewer  Babylon.js viewer: streams snapshots, swaps in detailed
+packages/viewer/   @yuverse/viewer  Babylon.js viewer: streams snapshots, culls what is out of view, swaps in detailed
                                     models near the camera, toon + outline materials
 apps/spikes/       @yuverse/spikes  The Vite site with every spike page (deployed to Netlify)
 tools/             Build-time generators: world snapshots and detail models

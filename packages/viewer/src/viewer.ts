@@ -14,6 +14,8 @@ import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator.
 import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent.js';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js';
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector.js';
+import { Frustum } from '@babylonjs/core/Maths/math.frustum.js';
+import type { Plane } from '@babylonjs/core/Maths/math.plane.js';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
 import '@babylonjs/core/Meshes/thinInstanceMesh.js';
@@ -48,6 +50,7 @@ import {
 import { toonMaterial, outlineMaterial } from './materials.ts';
 import { Network, NETWORKS, type NetworkId } from './network.ts';
 import { parseGlb } from './glb.ts';
+import { sphereVisible } from './culling.ts';
 
 export type Milestone = 'engine' | 'manifest' | 'firstView' | 'details' | 'complete';
 export interface ViewerEvent {
@@ -82,23 +85,28 @@ const MODELS: { file: string; parts: PartName[] }[] = [
   { file: 'tower', parts: ['towerBody', 'towerRoof'] },
 ];
 const CHUNK_RADIUS = 80; // ~ half-diagonal of a 112-unit chunk
+/** Bounding sphere of a chunk for view culling: covers its footprint and the tallest towers. */
+const CHUNK_SPHERE = { y: 15, r: 82 } as const;
+const YUSIAN_SPHERE = { y: 0.8, r: 1.2 } as const;
 /** Things switch to detail inside the LOD distance but only back beyond it times this, so they don't flip back and forth at the edge. */
 const LOD_HYSTERESIS = 1.2;
 const STREAM_CONCURRENCY = 4;
 
 // ---------- Placeholder geometry: cheap shapes drawn until (and beyond) the detail range ----------
+// There are tens of thousands of these, so every triangle counts: cylinder caps that are never seen
+// (roof undersides, tower and trunk ends hidden by roofs, canopies and the ground) are left off.
 type GeoFactory = (name: string, scene: Scene) => Mesh;
 const shift = (m: Mesh, y: number) => (m.bakeTransformIntoVertices(Matrix.Translation(0, y, 0)), m);
 const spin = (m: Mesh, a: number) => (m.bakeTransformIntoVertices(Matrix.RotationY(a)), m);
 const flat = (m: Mesh) => (m.convertToFlatShadedMesh(), m);
 const PLACEHOLDER: Record<PartName, GeoFactory> = {
   cottageBody: (n, s) => shift(CreateBox(n, { size: 1 }, s), 0.5),
-  cottageRoof: (n, s) => flat(shift(spin(CreateCylinder(n, { height: 1, diameterTop: 0, diameterBottom: 1.56, tessellation: 4 }, s), Math.PI / 4), 0.5)),
+  cottageRoof: (n, s) => flat(shift(spin(CreateCylinder(n, { height: 1, diameterTop: 0, diameterBottom: 1.56, tessellation: 4, cap: Mesh.NO_CAP }, s), Math.PI / 4), 0.5)),
   shopBody: (n, s) => shift(CreateBox(n, { size: 1 }, s), 0.5),
   shopRoof: (n, s) => shift(CreateBox(n, { size: 1 }, s), 0.5),
-  towerBody: (n, s) => shift(CreateCylinder(n, { height: 1, diameterTop: 1, diameterBottom: 1.12, tessellation: 8 }, s), 0.5),
-  towerRoof: (n, s) => flat(shift(CreateCylinder(n, { height: 1, diameterTop: 0, diameterBottom: 1.24, tessellation: 8 }, s), 0.5)),
-  trunk: (n, s) => shift(CreateCylinder(n, { height: 1, diameterTop: 0.24, diameterBottom: 0.32, tessellation: 5 }, s), 0.5),
+  towerBody: (n, s) => shift(CreateCylinder(n, { height: 1, diameterTop: 1, diameterBottom: 1.12, tessellation: 8, cap: Mesh.NO_CAP }, s), 0.5),
+  towerRoof: (n, s) => flat(shift(CreateCylinder(n, { height: 1, diameterTop: 0, diameterBottom: 1.24, tessellation: 8, cap: Mesh.NO_CAP }, s), 0.5)),
+  trunk: (n, s) => shift(CreateCylinder(n, { height: 1, diameterTop: 0.24, diameterBottom: 0.32, tessellation: 5, cap: Mesh.NO_CAP }, s), 0.5),
   canopy: (n, s) => flat(CreateIcoSphere(n, { radius: 0.8, subdivisions: 1, flat: true }, s)),
   road: (n, s) => shift(CreateBox(n, { size: 1 }, s), 0.5),
   hill: (n, s) => flat(CreatePolyhedron(n, { type: 2, size: 0.62 }, s)),
@@ -178,6 +186,8 @@ interface ChunkData {
   cx: number;
   cz: number;
   near: boolean;
+  /** In view (with a margin); chunks out of view aren't drawn. */
+  visible: boolean;
   parts: Map<StaticPart, { matrices: Float32Array; colors: Float32Array; count: number }>;
 }
 
@@ -232,7 +242,9 @@ export class Viewer {
   private interacting = false;
   private lastT = performance.now();
   private yusianColors: Yusian[] = [];
-  private yusianNear = new Uint8Array(0);
+  /** Per Yusian: 0 out of view, 1 placeholder, 2 detail. A change reorders instances, so colours re-upload. */
+  private yusianState = new Uint8Array(0);
+  private planes: Plane[] = [];
   private yusianColorsDirty = true;
 
   constructor(opts: ViewerOptions) {
@@ -368,14 +380,21 @@ export class Viewer {
       }
       parts.set(part, { matrices, colors, count });
     }
-    const chunk: ChunkData = { cx, cz, near: false, parts };
+    const chunk: ChunkData = { cx, cz, near: false, visible: false, parts };
     chunk.near = this.isNear(chunk);
+    chunk.visible = this.inView(chunk);
     this.chunks.set(key, chunk);
     this.dirty = true;
   }
 
   private materialFor(part: PartName): StandardMaterial {
     return part.endsWith('Roof') ? this.roofToon : this.toon;
+  }
+
+  private inView(c: ChunkData, wasVisible = false): boolean {
+    if (this.planes.length === 0) return true;
+    const size = 112;
+    return sphereVisible(this.planes, (c.cx + 0.5) * size, CHUNK_SPHERE.y, (c.cz + 0.5) * size, CHUNK_SPHERE.r, wasVisible);
   }
 
   private isNear(c: ChunkData): boolean {
@@ -396,7 +415,7 @@ export class Viewer {
       let nHigh = 0;
       for (const c of this.chunks.values()) {
         const p = c.parts.get(part);
-        if (!p) continue;
+        if (!p || !c.visible) continue;
         if (hi && c.near) nHigh += p.count;
         else nLow += p.count;
       }
@@ -407,7 +426,7 @@ export class Viewer {
       let b = 0;
       for (const c of this.chunks.values()) {
         const p = c.parts.get(part);
-        if (!p) continue;
+        if (!p || !c.visible) continue;
         if (hi && c.near) {
           hi.matrices.set(p.matrices, b * 16);
           hi.colors.set(p.colors, b * 4);
@@ -483,22 +502,29 @@ export class Viewer {
     this.yusianColorsDirty = true;
   }
 
-  /** Per-frame Yusian positions (x, y, z, rotY stride 4). Near ones get the detailed model. */
+  /** Per-frame Yusian positions (x, y, z, rotY stride 4). Near ones get the detailed model; ones out of view are skipped. */
   setYusians(buf: Float32Array, n: number) {
     const parts = ['yBody', 'yHead'] as const;
     const range = (this.quality?.lodDistance ?? 0) * 0.5;
     const p = this.camera.position;
-    // Colours only need re-uploading when the near/far split changes the instance order.
+    // Colours only need re-uploading when the instance order changes: something entered or left
+    // the view, or swapped between placeholder and detail.
     const canDetail = this.lodEnabled && this.high.has('yBody');
-    if (this.yusianNear.length !== n) {
-      this.yusianNear = new Uint8Array(n);
+    if (this.yusianState.length !== n) {
+      this.yusianState = new Uint8Array(n);
       this.yusianColorsDirty = true;
     }
     for (let k = 0; k < n; k++) {
-      const r = this.yusianNear[k] ? range * LOD_HYSTERESIS : range;
-      const near = canDetail && Math.hypot(p.x - buf[k * 4]!, p.y, p.z - buf[k * 4 + 2]!) < r ? 1 : 0;
-      if (near !== this.yusianNear[k]) {
-        this.yusianNear[k] = near;
+      const x = buf[k * 4]!;
+      const z = buf[k * 4 + 2]!;
+      const was = this.yusianState[k]!;
+      let state = 0;
+      if (this.planes.length === 0 || sphereVisible(this.planes, x, YUSIAN_SPHERE.y, z, YUSIAN_SPHERE.r, was > 0)) {
+        const r = was === 2 ? range * LOD_HYSTERESIS : range;
+        state = canDetail && Math.hypot(p.x - x, p.y, p.z - z) < r ? 2 : 1;
+      }
+      if (state !== was) {
+        this.yusianState[k] = state;
         this.yusianColorsDirty = true;
       }
     }
@@ -512,10 +538,12 @@ export class Viewer {
       let a = 0;
       let b = 0;
       for (let k = 0; k < n; k++) {
+        const state = this.yusianState[k]!;
+        if (state === 0) continue;
         const o = k * 4;
         const x = buf[o]!;
         const z = buf[o + 2]!;
-        const near = hi && this.yusianNear[k] === 1;
+        const near = hi && state === 2;
         const set = near ? hi : lo;
         const i = near ? b++ : a++;
         compose(set.matrices, i, x, buf[o + 1]!, z, 1.25, 1.25, 1.25, buf[o + 3]!);
@@ -607,6 +635,16 @@ export class Viewer {
     this.engine.beginFrame();
     this.scene.render();
     this.engine.endFrame();
+    // View culling for the next frame, from the camera as just rendered: a cheap sphere test per chunk.
+    // The rebuild it triggers is throttled, and the cull margin covers what the camera turns meanwhile.
+    this.planes = Frustum.GetPlanes(this.camera.getTransformationMatrix());
+    for (const c of this.chunks.values()) {
+      const visible = this.inView(c, c.visible);
+      if (visible !== c.visible) {
+        c.visible = visible;
+        this.dirty = true;
+      }
+    }
 
     if (this.pendingFirstView && !this.dirty) {
       this.pendingFirstView = false;

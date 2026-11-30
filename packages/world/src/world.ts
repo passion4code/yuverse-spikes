@@ -64,7 +64,7 @@ export const PARTS = {
   shopRoof: { cap: MAX_PLOTS, shadow: true, outline: true },
   towerBody: { cap: MAX_PLOTS, shadow: true, outline: true },
   towerRoof: { cap: MAX_PLOTS, shadow: true, outline: true },
-  trunk: { cap: MAX_TREES, shadow: true, outline: false },
+  trunk: { cap: MAX_TREES, shadow: false, outline: false }, // the canopy's shadow covers it
   canopy: { cap: MAX_TREES, shadow: true, outline: true },
   road: { cap: 200, shadow: false, outline: false },
   hill: { cap: 400, shadow: false, outline: false },

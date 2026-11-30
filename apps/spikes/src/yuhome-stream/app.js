@@ -12,6 +12,7 @@ const LABELS = { manifest: 'world map', firstView: 'nearby streets', details: 'd
 export function start({ net, shell }) {
   const state = { stage: 'village', yusians: 200, quality: 'medium', view: 'overview', lod: true, net, benchmarking: false };
   const thisStage = {}; // milestone -> ms since the current stage started loading
+  let coldOpenBytes; // world + model bytes when the first Yuhome finished loading
   let world = null;
   let yusians = [];
   const ybuf = new Float32Array(MAX_YUSIANS * 4);
@@ -23,6 +24,10 @@ export function start({ net, shell }) {
     onEvent: (e) => {
       shell.done(e.milestone, e.at);
       thisStage[e.milestone] = e.sinceLoad;
+      // Models and the rest of the world arrive in either order; count once both are in.
+      if (coldOpenBytes === undefined && shell.firstOf.complete !== undefined && shell.firstOf.details !== undefined) {
+        coldOpenBytes = viewer.network.bytes;
+      }
     },
   });
   el('engine-label').textContent = viewer.label;
@@ -189,7 +194,7 @@ export function start({ net, shell }) {
       `Canvas: ${w}×${h}`,
       `Network: ${NETWORKS[net].label}`,
       `Cold open: page ${secs(f.page)}, engine ${secs(f.engine)}, ${LABELS.manifest} ${secs(f.manifest)}, ${LABELS.firstView} ${secs(f.firstView)}, ${LABELS.details} ${secs(f.details)}, ${LABELS.complete} ${secs(f.complete)}`,
-      `World + model data fetched: ${Math.round(viewer.network.bytes / 1024)} KB`,
+      `Cold-open download (world + models, first Yuhome): ${Math.round((coldOpenBytes ?? 0) / 1024)} KB`,
       ...bench.results.map(
         (r) =>
           `${r.stage}: ${r.fps.toFixed(1)} fps avg, ${r.low.toFixed(1)} fps 1% low, nearby streets in ${secs(r.firstView)}, ${r.buildings} buildings, ${r.draws} draws, ${fmt(r.tris)} tris`
