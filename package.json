@@ -1,17 +1,28 @@
 {
   "name": "yuverse-spikes",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "three": "0.170.0"
+    "dev": "npm run dev -w @yuverse/spikes",
+    "build": "npm run build -w @yuverse/spikes",
+    "preview": "npm run preview -w @yuverse/spikes",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test"
   },
   "devDependencies": {
-    "vite": "6.0.0"
+    "@babylonjs/serializers": "9.36.0",
+    "@types/node": "22.19.1",
+    "typescript": "6.0.3",
+    "vite": "7.3.8",
+    "vitest": "4.0.18"
+  },
+  "engines": {
+    "node": ">=22.18"
   }
 }

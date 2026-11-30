@@ -1,0 +1,14 @@
+{
+  "name": "@yuverse/viewer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Babylon.js Yuverse viewer: streams world snapshots and detail models, draws Yusians.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@babylonjs/core": "9.36.0",
+    "@yuverse/world": "*"
+  }
+}

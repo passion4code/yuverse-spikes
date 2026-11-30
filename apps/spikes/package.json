@@ -1,0 +1,16 @@
+{
+  "name": "@yuverse/spikes",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "prebuild": "node ../../tools/generate.ts",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@yuverse/viewer": "*",
+    "@yuverse/world": "*"
+  }
+}
