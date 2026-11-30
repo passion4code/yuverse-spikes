@@ -108,8 +108,10 @@ function shop() {
 
 function tower() {
   const body = [piece(CreateCylinder('t', { height: 1, diameterTop: 1, diameterBottom: 1.12, tessellation: 12 }, scene), WHITE, T(0, 0.5, 0))];
-  for (const y of [0.02, 0.5, 0.98]) {
-    body.push(piece(CreateCylinder('r', { height: 0.03, diameter: 1.1, tessellation: 12 }, scene), TRIM, T(0, y, 0)));
+  // Trim rings stand ~0.03 proud of the tapered body wherever they sit, so they never z-fight with it.
+  for (const y of [0.03, 0.5, 0.96]) {
+    const bodyDiameter = 1.12 - 0.12 * y;
+    body.push(piece(CreateCylinder('r', { height: 0.03, diameter: bodyDiameter + 0.06, tessellation: 12 }, scene), TRIM, T(0, y, 0)));
   }
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
@@ -150,7 +152,7 @@ function yusian() {
     piece(CreateCapsule('b', { radius: 0.26, height: 0.94, tessellation: 12, capSubdivisions: 4 }, scene), WHITE, T(0, 0.55, 0)),
     piece(CreateCapsule('l', { radius: 0.08, height: 0.5, tessellation: 6, capSubdivisions: 2 }, scene), WHITE, Matrix.RotationZ(0.35).multiply(T(-0.3, 0.6, 0))),
     piece(CreateCapsule('r', { radius: 0.08, height: 0.5, tessellation: 6, capSubdivisions: 2 }, scene), WHITE, Matrix.RotationZ(-0.35).multiply(T(0.3, 0.6, 0))),
-    piece(CreateCylinder('belt', { height: 0.06, diameter: 0.54, tessellation: 12 }, scene), DARK, T(0, 0.48, 0)),
+    piece(CreateCylinder('belt', { height: 0.06, diameter: 0.58, tessellation: 12 }, scene), DARK, T(0, 0.48, 0)),
   ]);
   merge('yHead', [
     piece(CreateSphere('h', { diameter: 0.48, segments: 10 }, scene), WHITE, T(0, 1.2, 0)),

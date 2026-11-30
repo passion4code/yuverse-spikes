@@ -82,6 +82,8 @@ const MODELS: { file: string; parts: PartName[] }[] = [
   { file: 'tower', parts: ['towerBody', 'towerRoof'] },
 ];
 const CHUNK_RADIUS = 80; // ~ half-diagonal of a 112-unit chunk
+/** Things switch to detail inside the LOD distance but only back beyond it times this, so they don't flip back and forth at the edge. */
+const LOD_HYSTERESIS = 1.2;
 const STREAM_CONCURRENCY = 4;
 
 // ---------- Placeholder geometry: cheap shapes drawn until (and beyond) the detail range ----------
@@ -206,6 +208,8 @@ export class Viewer {
   private readonly sun: DirectionalLight;
   private readonly ground: Mesh;
   private readonly toon: StandardMaterial;
+  /** Same look as toon, nudged towards the camera in depth so roofs always cover the wall tops they sit on. */
+  private readonly roofToon: StandardMaterial;
   private readonly outlineMat: StandardMaterial;
   private readonly instr: SceneInstrumentation;
   private shadowGen: ShadowGenerator | null = null;
@@ -251,7 +255,7 @@ export class Viewer {
 
     const camera = new ArcRotateCamera('cam', 0.8, 0.9, 60, Vector3.Zero(), scene);
     camera.fov = (45 * Math.PI) / 180;
-    camera.minZ = 0.3;
+    camera.minZ = 1;
     camera.upperBetaLimit = Math.PI * 0.46;
     camera.lowerRadiusLimit = 4;
     camera.wheelDeltaPercentage = 0.01;
@@ -276,10 +280,15 @@ export class Viewer {
     this.sun = sun;
 
     this.toon = toonMaterial('toon', scene);
+    // A wall's top face and its roof's eaves are only a few cm apart. At orbit distance a phone's depth
+    // buffer can't tell them apart, so the wall top shows through the roof in flickering patches.
+    this.roofToon = toonMaterial('roofToon', scene);
+    this.roofToon.zOffset = -1;
+    this.roofToon.zOffsetUnits = -4;
     this.outlineMat = outlineMaterial(scene, c3(OUTLINE));
     for (const part of Object.keys(PARTS) as PartName[]) {
       const mesh = PLACEHOLDER[part](`${part}-low`, scene);
-      mesh.material = this.toon;
+      mesh.material = this.materialFor(part);
       this.low.set(part, new InstanceSet(mesh, part, this.outlineMat));
     }
 
@@ -365,13 +374,18 @@ export class Viewer {
     this.dirty = true;
   }
 
+  private materialFor(part: PartName): StandardMaterial {
+    return part.endsWith('Roof') ? this.roofToon : this.toon;
+  }
+
   private isNear(c: ChunkData): boolean {
     if (!this.lodEnabled || !this.quality) return false;
     const size = 112;
     const x = (c.cx + 0.5) * size;
     const z = (c.cz + 0.5) * size;
     const p = this.camera.position;
-    return Math.hypot(p.x - x, p.y, p.z - z) - CHUNK_RADIUS < this.quality.lodDistance;
+    const range = this.quality.lodDistance * (c.near ? LOD_HYSTERESIS : 1);
+    return Math.hypot(p.x - x, p.y, p.z - z) - CHUNK_RADIUS < range;
   }
 
   /** Copy every chunk's instances into the low or high set for each part. */
@@ -425,7 +439,7 @@ export class Viewer {
         data.colors = part.colors;
         data.indices = part.indices;
         data.applyToMesh(mesh);
-        mesh.material = this.toon;
+        mesh.material = this.materialFor(name);
         mesh.useVertexColors = !!part.colors;
         mesh.hasVertexAlpha = false;
         const set = new InstanceSet(mesh, name, this.outlineMat);
@@ -481,7 +495,8 @@ export class Viewer {
       this.yusianColorsDirty = true;
     }
     for (let k = 0; k < n; k++) {
-      const near = canDetail && Math.hypot(p.x - buf[k * 4]!, p.y, p.z - buf[k * 4 + 2]!) < range ? 1 : 0;
+      const r = this.yusianNear[k] ? range * LOD_HYSTERESIS : range;
+      const near = canDetail && Math.hypot(p.x - buf[k * 4]!, p.y, p.z - buf[k * 4 + 2]!) < r ? 1 : 0;
       if (near !== this.yusianNear[k]) {
         this.yusianNear[k] = near;
         this.yusianColorsDirty = true;
@@ -573,6 +588,9 @@ export class Viewer {
     const dt = Math.min(0.1, (now - this.lastT) / 1000);
     this.lastT = now;
     if (this.view === 'overview' && !this.interacting) this.camera.alpha += 0.0628 * dt;
+    // Depth precision depends mostly on the near plane. Phone GPUs have little to spare, so keep it
+    // as far out as the view allows: nothing is ever closer than ~2% of the orbit distance.
+    this.camera.minZ = this.view === 'overview' ? Math.max(1, this.camera.radius * 0.02) : 1;
 
     if (now - this.lastLodCheck > 250) {
       this.lastLodCheck = now;

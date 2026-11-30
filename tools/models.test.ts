@@ -26,6 +26,40 @@ function outwardFacing(m: GlbMesh): number {
   return ok / counted;
 }
 
+type V = [number, number, number];
+const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/**
+ * Faces of different colours lying (almost) on top of each other: they z-fight, which shows as
+ * flicker on phone GPUs. Faces on the base plane (y = 0) are skipped, since they sit on the ground.
+ */
+function flushFaces(m: GlbMesh, gap = 0.015): string[] {
+  const tris: { p: V[]; n: V; c: string }[] = [];
+  for (let t = 0; t < m.indices.length; t += 3) {
+    const p = [0, 1, 2].map((k) => {
+      const i = m.indices[t + k]! * 3;
+      return [m.positions[i]!, m.positions[i + 1]!, m.positions[i + 2]!] as V;
+    });
+    const n = cross(sub(p[1]!, p[0]!), sub(p[2]!, p[0]!));
+    const len = Math.hypot(...n);
+    if (len < 1e-9 || p.every((v) => Math.abs(v[1]) < 1e-6)) continue;
+    const ci = m.indices[t]! * 4;
+    tris.push({ p, n: n.map((x) => x / len) as V, c: Array.from(m.colors!.slice(ci, ci + 3), (x) => x.toFixed(2)).join(',') });
+  }
+  const found = new Set<string>();
+  for (const a of tris) {
+    const centre = [0, 1, 2].map((k) => (a.p[0]![k]! + a.p[1]![k]! + a.p[2]![k]!) / 3) as V;
+    for (const b of tris) {
+      if (a.c === b.c || dot(a.n, b.n) < 0.98 || Math.abs(dot(sub(centre, b.p[0]!), b.n)) > gap) continue;
+      const inside = [0, 1, 2].every((k) => dot(cross(sub(b.p[(k + 1) % 3]!, b.p[k]!), sub(centre, b.p[k]!)), b.n) >= -1e-6);
+      if (inside) found.add(`${m.name}: ${a.c} on ${b.c}`);
+    }
+  }
+  return [...found];
+}
+
 // Contract between the model exporter and the viewer's GLB reader.
 describe('detail models', () => {
   it('parse into one coloured mesh per known part', async () => {
@@ -40,6 +74,7 @@ describe('detail models', () => {
         expect(m.indices.length % 3).toBe(0);
         expect(Math.max(...m.indices)).toBeLessThan(m.positions.length / 3);
         expect(outwardFacing(m), `${file}: ${m.name} faces outward`).toBeGreaterThan(0.99);
+        expect(flushFaces(m), `${file}: faces that would z-fight`).toEqual([]);
         seen.add(m.name);
       }
     }
